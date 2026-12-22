@@ -1,4 +1,4 @@
-# 28-bit custom CPU
+# 28-bit custom CPU in Logisim
 
 A 28-bit microprogrammed processor built from gates, registers and multiplexers in [Logisim](http://www.cburch.com/logisim/) 2.7.1. It has fourteen instructions, its own ALU, and a hardware Booth multiplier that returns the full 56-bit signed product.
 
@@ -6,10 +6,11 @@ A 28-bit microprogrammed processor built from gates, registers and multiplexers 
 ![Word size](https://img.shields.io/badge/word-28--bit-1565c0)
 ![Instructions](https://img.shields.io/badge/instructions-14-6a1b9a)
 ![Control unit](https://img.shields.io/badge/control-microprogrammed-ef6c00)
+[![License: MIT](https://img.shields.io/badge/license-MIT-455a64)](LICENSE)
 
 ![CPU datapath in Logisim](docs/images/cpu-datapath.png)
 
-We built this for CSE 2114 at Khulna University of Engineering & Technology (KUET). You can step the clock one tick at a time and watch every register, bus and control signal change, which is most of the fun.
+We built this as our computer architecture project for CSE 2114 at Khulna University of Engineering & Technology (KUET). You can step the clock one tick at a time and watch every register, bus and control signal change, which is most of the fun.
 
 ## Contents
 
@@ -25,6 +26,7 @@ We built this for CSE 2114 at Khulna University of Engineering & Technology (KUE
 - [Repository layout](#repository-layout)
 - [Limitations and ideas](#limitations-and-ideas)
 - [Team](#team)
+- [License](#license)
 
 ## Features
 
@@ -291,3 +293,7 @@ Next on the list would be:
 <!-- Contributor names go here -->
 
 _To be added._
+
+## License
+
+Released under the [MIT License](LICENSE).
