@@ -58,34 +58,15 @@ The top level is just a clock, a reset button, the RAM and the CPU block.
 
 Inside the CPU, multiplexers pick the source of each register, so there are no tri-state buses to fight over.
 
-```mermaid
-flowchart LR
-    PC -->|d1| MAR
-    MBR -->|d2, address bits| MAR
-    MBR -->|c2, branch| PC
-    MAR --> RAM[(RAM 32 x 28)]
-    RAM -->|R| MBR
-    MBR -->|W| RAM
-    MBR -->|c1, opcode| IR
-    IR --> CU[Control unit]
-    Ac -->|b1| MBR
-    Ac --> ALU
-    MBR --> ALU
-    ALU --> Ac
-    MBR -->|LdAfrB| Ac
-    Ac --> BM[Booth multiplier]
-    MBR --> BM
-    BM -->|low or high half| Ac
-    BM -.->|STALL| CU
-```
+The animation below follows one instruction, `XOR 8`, through its six clocks. Green marks whatever is active in that clock.
+
+![Animated datapath running XOR 8](docs/diagrams/datapath.svg)
 
 ## Instruction set
 
 The opcode is in bits 19 to 16 and the operand address is in bits 4 to 0. Everything else stays zero.
 
-| Bits | 27 to 20 | 19 to 16 | 15 to 5 | 4 to 0 |
-|---|---|---|---|---|
-| Field | unused | opcode | unused | address |
+![Instruction word layout](docs/diagrams/instruction-word.svg)
 
 A word is exactly seven hex digits, which makes programs easy to write by hand. `LDA 5` is `0060005`, and `ADD 11` is `003000B`.
 
@@ -123,6 +104,36 @@ A 6-bit counter walks through the control ROM. In each byte, the top five bits g
 
 The jump address is the opcode followed by two 1 bits, `{IR, 1, 1}`, or `4 x opcode + 3`. That gives each routine a fixed entry point without a lookup table. The multiply routine needs more than four locations, so it runs on into the space after it. In total the microprogram takes 61 of the 64 ROM locations.
 
+```mermaid
+stateDiagram-v2
+    state "Fetch 1: d1, MAR ← PC" as F1
+    state "Fetch 2: R, MBR ← M[MAR]" as F2
+    state "Decode: c1, IR ← opcode, PC + 1" as F3
+    state "Memory operand: d2, then R" as M
+    state "STO: d2, b1, W" as S
+    state "BUN: c2, PC ← address" as B
+    state "ALU step or LdAfrB, Ac ← result" as X
+    state "Multiply: bth, wait on STALL, load low half" as D
+    state "Booth high: Ac ← upper half" as C
+    state "Halted" as H
+    [*] --> F1: Reset
+    F1 --> F2
+    F2 --> F3
+    F3 --> M: opcodes 0, 1, 3, 4, 6, 8, D
+    F3 --> S: opcode 2
+    F3 --> B: opcode 5
+    F3 --> X: opcodes 9, A, B
+    F3 --> C: opcode C
+    F3 --> H: opcode 7
+    M --> X: ALU or LDA
+    M --> D: opcode D
+    X --> F1: clear
+    S --> F1: clear
+    B --> F1: clear
+    C --> F1: clear
+    D --> F1: clear
+```
+
 Here is `XOR 8`, with 5 in the accumulator and 2 at address 8:
 
 | Clock | ROM address | Byte | Signal | What happens |
@@ -153,15 +164,49 @@ All the operations are computed side by side, and a multiplexer tree picks one u
 
 ![Booth multiplier](docs/images/booth-multiplier.png)
 
-The multiplier has shift registers for M, A, Q and Q₋₁, an iteration counter, and its own instance of the 28-bit ALU. On every iteration it looks at Q₀ and Q₋₁:
+The multiplier has shift registers for M, A, Q and Q₋₁, an iteration counter, and its own instance of the 28-bit ALU. On every iteration it looks at Q₀ and Q₋₁ and decides whether to add M, subtract it, or just shift:
 
-| Q₀ Q₋₁ | Action before the shift |
-|:---:|---|
-| `00` or `11` | nothing |
-| `01` | A ← A + M |
-| `10` | A ← A - M |
+```mermaid
+flowchart TD
+    A([Start]) --> B[Clear A and Q₋₁<br/>load M, Q and the counter]
+    B --> C{Q₀ Q₋₁}
+    C -->|10| D[A ← A - M]
+    C -->|01| E[A ← A + M]
+    C -->|00 or 11| F
+    D --> F[Arithmetic shift right A, Q, Q₋₁<br/>decrement the counter]
+    E --> F
+    F --> G{28 rounds done?}
+    G -->|no| C
+    G -->|yes| H([Raise halt, product in A and Q])
+```
 
 After 28 rounds, A has the upper half of the product and Q has the lower half. A second control ROM (8 words of 12 bits) runs the sequence, while the main control unit waits on `STALL`. The wait was about 85 clocks for the products we tried, and it varies a little with the operands.
+
+This is what the CPU does for opcode D:
+
+```mermaid
+sequenceDiagram
+    participant CU as Control unit
+    participant DP as MAR, MBR and Ac
+    participant RAM
+    participant BM as Booth multiplier
+    CU->>DP: d2
+    DP->>RAM: operand address
+    CU->>RAM: R
+    RAM-->>DP: operand into MBR
+    CU->>BM: bth
+    DP->>BM: Ac and MBR
+    activate BM
+    BM-->>CU: STALL
+    loop 28 rounds
+        BM->>BM: add or subtract, then shift
+    end
+    BM-->>CU: STALL released
+    deactivate BM
+    CU->>DP: lower-bths
+    BM-->>DP: lower 28 bits into Ac
+    Note over CU,BM: Opcode C loads the upper 28 bits the same way
+```
 
 <details>
 <summary>Booth controller circuit</summary>
@@ -227,7 +272,8 @@ Addresses are in decimal, while program words and data are in hex. The last resu
 | `28_bit_ALU_updated_fixed (2).circ` | The ALU used by the CPU |
 | `28bit_Booths_multiplication_fixed (2).circ` | The Booth multiplier and its controller |
 | `28_bit_ALU_updated.circ` | An earlier ALU version, still used inside the multiplier |
-| `docs/images/` | Screenshots used on this page |
+| `docs/images/` | Circuit screenshots used on this page |
+| `docs/diagrams/` | SVG diagrams used on this page |
 
 ## Limitations and ideas
 
